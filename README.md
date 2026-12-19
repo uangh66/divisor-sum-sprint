@@ -16,7 +16,10 @@ advances four rho walks at once.
 ## Run it
 
 ```sh
-printf '3\n6\n28\n4611686018427387903\n' | python3 main.py
+mkdir -p /tmp/in /tmp/out
+printf '3\n6\n28\n4611686018427387903\n' > /tmp/in/case.in
+MAKEFUN_INPUT_DIR=/tmp/in MAKEFUN_OUTPUT_DIR=/tmp/out python3 main.py
+cat /tmp/out/case.out
 ```
 
 ---

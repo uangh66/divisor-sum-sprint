@@ -1,7 +1,11 @@
 """Divisor Sum Sprint: fastest Python.
 
-Reads N then N integers X (2 <= X <= 2**62 - 1) from stdin and prints
-sigma(X), the sum of all positive divisors of X, one per line.
+The grader puts one case in /input/<id>.in (N, then N integers X with
+2 <= X <= 2**62 - 1) and reads the answers from /output/<id>.out:
+sigma(X), the sum of all positive divisors of X, one per line.  The
+MAKEFUN_INPUT_DIR / MAKEFUN_OUTPUT_DIR environment variables name those
+directories when set.  With no .in file present it falls back to
+stdin/stdout, which is only for local testing.
 
 Method, per number:
   1. Trial-divide by the primes up to 100 (strips smooth factors).
@@ -23,6 +27,8 @@ Method, per number:
 """
 
 from math import gcd, isqrt
+from os import environ, listdir
+from os.path import join
 from sys import stdin, stdout
 
 SMALL_PRIMES = (
@@ -134,7 +140,8 @@ def packed_factor(queue, emit):
     """Factor every (idx, n, mult) in queue, calling emit(idx, factor,
     mult) and emit(idx, cofactor, mult) as each number splits.
 
-    `emit` may append new hard items to `queue` while this runs.
+    `emit` classifies each split part; parts that are hard again are
+    collected by the caller for a later batch, not added to `queue`.
     """
     lanes = []
     pos = 0  # next queue item to load into a lane
@@ -222,8 +229,9 @@ def packed_factor(queue, emit):
         Y %= M
         C %= M
 
-        # Walk until a lane splits, a snapshot comes due, or a lane
-        # must restart; then rebuild the packed state.
+        # Walk until a lane splits or restarts; then rebuild the
+        # packed state with the replacement lanes.  Snapshots update
+        # the packed state in place and do not break this loop.
         while True:
             batch = BATCH
             for lane in lanes:
@@ -286,25 +294,29 @@ def packed_factor(queue, emit):
                     lanes = survivors
                     break
 
-            # Snapshot lanes whose Brent block just ended.
-            due = False
-            for lane in lanes:
-                if lane.countdown == 0:
-                    due = True
-                    break
-            if due:
-                for lane in lanes:
+            # Snapshot lanes whose Brent block just ended, updating the
+            # packed state in place: coeff is 1 mod this lane's n and 0
+            # mod every other lane's, so adding delta*coeff changes
+            # only this lane's residue.  No CRT rebuild needed.
+            for lane, coeff in zip(lanes, coeffs):
+                if lane.countdown != 0:
+                    continue
+                lane.r *= 2
+                if lane.r > 1 << 22:
+                    # Far past the expected collision time: restart
+                    # this lane with the next polynomial.
+                    lane.c += 1
+                    C = (C + coeff) % M
+                    new_y = 2 + lane.c
+                    Y = (Y + (new_y - Y % lane.n) * coeff) % M
+                    X = (X + (new_y - X % lane.n) * coeff) % M
+                    lane.y = lane.x = new_y
+                    lane.r = 1
+                else:
+                    X = (X + ((Y - X) % lane.n) * coeff) % M
                     lane.y = Y % lane.n
-                    lane.x = X % lane.n
-                    if lane.countdown == 0:
-                        lane.r *= 2
-                        if lane.r > 1 << 22:
-                            lane.c += 1
-                            lane.y = 2 + lane.c
-                            lane.r = 1
-                        lane.x = lane.y
-                        lane.countdown = lane.r
-                break
+                    lane.x = lane.y
+                lane.countdown = lane.r
 
 
 def sigma_all(xs):
@@ -378,12 +390,31 @@ def sigma_all(xs):
 
 
 def main():
-    data = stdin.buffer.read().split()
-    if not data:
+    in_dir = environ.get("MAKEFUN_INPUT_DIR", "/input")
+    out_dir = environ.get("MAKEFUN_OUTPUT_DIR", "/output")
+    name = None
+    try:
+        for entry in listdir(in_dir):
+            if entry.endswith(".in"):
+                name = entry
+                break
+    except OSError:
+        pass
+    if name is None:
+        # Local testing only: the grader always provides a .in file.
+        data = stdin.buffer.read().split()
+        if not data:
+            return
+        n = int(data[0])
+        xs = [int(tok) for tok in data[1:1 + n]]
+        stdout.write("\n".join(map(str, sigma_all(xs))) + "\n")
         return
+    with open(join(in_dir, name), "rb") as f:
+        data = f.read().split()
     n = int(data[0])
     xs = [int(tok) for tok in data[1:1 + n]]
-    stdout.write("\n".join(map(str, sigma_all(xs))) + "\n")
+    with open(join(out_dir, name[:-3] + ".out"), "w") as f:
+        f.write("\n".join(map(str, sigma_all(xs))) + "\n")
 
 
 if __name__ == "__main__":
